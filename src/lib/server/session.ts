@@ -11,7 +11,7 @@ import { auth, type Session } from './auth.js';
 export function getSession() {
 	const { request } = getRequestEvent();
 
-	return attempt<string, Session | null>(async () => {
+	return attempt(async (): Promise<Session | null> => {
 		try {
 			return await auth.api.getSession({ headers: request.headers });
 		} catch (error) {

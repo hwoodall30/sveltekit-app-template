@@ -4,7 +4,10 @@ import type { Session } from '#lib/server/auth.js';
 
 declare global {
 	namespace App {
-		// interface Error {}
+		interface Error {
+			/** Finds an unexpected error in the server logs. */
+			errorId?: string;
+		}
 		interface Locals {
 			/** Verified by `hooks.server.ts`; `null` when signed out. */
 			session: Session | null;

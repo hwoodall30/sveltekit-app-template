@@ -2,38 +2,33 @@
 
 ## Purpose and scope
 
-Use `attempt` from `$lib/helpers/attempt` at recoverable operation boundaries throughout the app: server I/O, remote query/command operations, browser APIs, parsing untrusted data, and client event handlers. Every captured failure needs an explicit outcome: return a safe failure, show recovery UI, retry deliberately, or propagate to the appropriate error boundary.
+Use `attempt` from `#lib/helpers/attempt.js` at recoverable operation boundaries throughout the app: server I/O, remote query/command operations, browser APIs, parsing untrusted data, and client event handlers. Every captured failure needs an explicit outcome: return a safe failure, show recovery UI, retry deliberately, or propagate to the appropriate error boundary.
 
 Wrap the smallest operation whose failure you can meaningfully handle. Pure calculations, ordinary state assignments, and functions that already return a handled result do not need another wrapper. Catching an error does not validate input, authorize access, roll back writes, or make an operation safe by itself.
 
 [feature-pattern.md](feature-pattern.md) owns feature data flow and guarded query composition. [auth-pattern.md](auth-pattern.md) owns authentication and authorization. Their framework control flow remains outside `attempt`.
 
-## Current helper contract
+## Helper contract
 
-The implementation is [src/lib/helpers/attempt.ts](../src/lib/helpers/attempt.ts). It supports synchronous callbacks and callbacks returning a Promise:
+The implementation is [src/lib/helpers/attempt.ts](../src/lib/helpers/attempt.ts). It accepts synchronous callbacks and callbacks returning a Promise or thenable, and infers the data type:
 
 ```ts
-import { attempt } from '$lib/helpers/attempt';
+import { attempt } from '#lib/helpers/attempt.js';
 
-const parsed = attempt<string, unknown>(() => JSON.parse(input));
-const loaded = await attempt<string, Response>(() => fetch(url));
+const parsed = attempt((): unknown => JSON.parse(input));
+const loaded = await attempt(() => fetch(url));
 ```
 
-| Outcome        | Result                           |
-| -------------- | -------------------------------- |
-| Success        | `{ data: value, error: null }`   |
-| Caught failure | `{ data: null, error: message }` |
+| Outcome        | Result                         |
+| -------------- | ------------------------------ |
+| Success        | `{ data: value, error: null }` |
+| Caught failure | `{ data: null, error: Error }` |
 
-Use `result.error !== null` to select the failure branch, then access `result.data` in the success branch. Truthiness checks on `data` misclassify valid values such as `0`, `false`, or an empty string. An error message can also be empty, so avoid `if (result.error)`.
+Select the failure branch with `result.error !== null`, then use `result.data`. Truthiness checks on `data` misclassify valid values such as `0`, `false`, or an empty string.
 
-The helper has implementation limitations to account for:
-
-- Its default generics are `E = Error` and `T = any`, but caught errors are converted to strings. Specify `attempt<string, ResultType>`; selecting a generic error type does not perform runtime conversion or validation.
-- Synchronous `Error` failures use `.message`; Promise rejections use `toString()`, which may include an `Error:` prefix. Treat messages as text, not stable error codes or `Error` objects.
-- A thrown/rejected `null` or `undefined` produces an undefined error despite the declared type. An arbitrary object's `toString()` can itself throw. Use `Error` instances in app-owned throwing code; normalize unknown third-party failures at their integration boundary if necessary. The current helper is not a guarantee against every possible rejection.
-- Use native Promises or `async` callbacks for async work. The Promise-like check accepts thenables, but the implementation expects chained `.then(...).catch(...)` behavior.
-
-These are current behavior, not desired guarantees. If changing the helper, update this contract and verify synchronous success/failure, Promise success/rejection, and unknown thrown values.
+- A thrown `Error` is returned unchanged, with its class, stack, and cause.
+- Any other thrown value is kept as the `cause` of a new `Error`. SvelteKit's `HttpError` is not an `Error`, so check a rejected remote call with `isHttpError(result.error.cause, 401)`.
+- Annotate callbacks that return `any`, as with `JSON.parse` above; otherwise TypeScript selects the async signature.
 
 ## Server operations and safe responses
 
@@ -43,16 +38,19 @@ Use the helper around persistence or external-service work. Convert internal err
 
 ```ts
 // Illustrative remote handler body after authorization; service/type are placeholders.
-const result = await attempt<string, SavedItem>(() => saveItemForUser(user.id, input));
+const result = await attempt(() => saveItemForUser(user.id, input));
 
 if (result.error !== null) {
+	reportError('items.save', result.error);
 	return { data: null, error: 'Unable to save item.' } as const;
 }
 
 return result;
 ```
 
-Keep useful diagnostics on the server using the app's logging mechanism, with secrets, credentials, and personal data redacted. The helper itself neither logs nor sanitizes errors and loses the original Error object and stack. Where preserving structured diagnostics matters, log at the integration boundary before converting to a result.
+`attempt` does not log. Before replacing an unexpected error with a public message, call `reportError('<feature>.<operation>', result.error)` from `#lib/server/report-error.js`. It logs the stack and causes, omits Drizzle's query parameters, and is the one place to add a monitoring service. Never return `result.error` itself or its message to the browser. Do not put credentials or personal data in messages you throw.
+
+Errors nobody catches reach `handleError` in `src/hooks.server.ts`, which reports them and gives the user a safe message with a reference to the log entry. `src/routes/+error.svelte` displays it. Deliberate `error(...)` calls and 404s are not logged, so report the underlying failure before raising one.
 
 For `fetch`, check `response.ok` explicitly: HTTP failure statuses do not reject the Promise. Validate parsed response data before treating it as a domain type. A successful `attempt` only means the callback completed without throwing.
 

@@ -2,17 +2,19 @@ import { redirect } from '@sveltejs/kit';
 import { form, getRequestEvent } from '$app/server';
 import { attempt } from '#lib/helpers/attempt.js';
 import { auth } from '#lib/server/auth.js';
+import { reportError } from '#lib/server/report-error.js';
 
 /** Public: starts the Google sign-in flow. The first sign-in creates the account. */
 export const signInWithGoogle = form(async () => {
 	const { request } = getRequestEvent();
-	const result = await attempt<string, { url?: string }>(() =>
+	const result = await attempt(() =>
 		auth.api.signInSocial({
 			body: { provider: 'google', callbackURL: '/', errorCallbackURL: '/login' },
 			headers: request.headers
 		})
 	);
 
+	if (result.error !== null) reportError('auth.signIn', result.error);
 	if (result.error !== null || !result.data.url) {
 		return { error: 'Unable to start sign-in. Please try again.' } as const;
 	}
@@ -23,11 +25,10 @@ export const signInWithGoogle = form(async () => {
 /** Ends the current session. Safe to call when already signed out. */
 export const signOut = form(async () => {
 	const { request } = getRequestEvent();
-	const result = await attempt<string, unknown>(() =>
-		auth.api.signOut({ headers: request.headers })
-	);
+	const result = await attempt(() => auth.api.signOut({ headers: request.headers }));
 
 	if (result.error !== null) {
+		reportError('auth.signOut', result.error);
 		return { error: 'Unable to sign out. Please try again.' } as const;
 	}
 

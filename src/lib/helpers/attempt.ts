@@ -1,34 +1,35 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- Preserve the existing generic result helper contract. */
-// --- Attempt ---
-type AttemptSuccess<T> = { data: T; error: null };
-type AttemptFailure<E> = { data: null; error: E };
-type AttemptResult<E, T> = AttemptSuccess<T> | AttemptFailure<E>;
-type AttemptResultAsync<E, T> = Promise<AttemptResult<E, T>>;
+export type AttemptSuccess<T> = { data: T; error: null };
+export type AttemptFailure = { data: null; error: Error };
+export type AttemptResult<T> = AttemptSuccess<T> | AttemptFailure;
 
-export function attempt<E = Error, T = any>(operation: () => Promise<T>): AttemptResultAsync<E, T>;
-export function attempt<E = Error, T = any>(operation: () => T): AttemptResult<E, T>;
-export function attempt<E = Error, T = any>(
-	operation: () => T | Promise<T>
-): AttemptResult<E, T> | AttemptResultAsync<E, T> {
+/**
+ * Runs an operation and returns its outcome instead of throwing. Thrown `Error`s are returned
+ * unchanged; anything else, including SvelteKit's `HttpError`, becomes the `cause` of a new `Error`.
+ */
+export function attempt<T>(operation: () => PromiseLike<T>): Promise<AttemptResult<T>>;
+export function attempt<T>(operation: () => T): AttemptResult<T>;
+export function attempt<T>(
+	operation: () => T | PromiseLike<T>
+): AttemptResult<T> | Promise<AttemptResult<T>> {
 	try {
 		const result = operation();
-
-		if (isPromiseLike(result)) {
-			return result
-				.then((data) => ({ data, error: null }) as const)
-				.catch((err) => ({ data: null, error: err?.toString() as E }) as const);
-		}
-
-		return { data: result, error: null } as const;
-	} catch (err) {
-		if (err instanceof Error) {
-			return { data: null, error: err.message as E } as const;
-		}
-		return { data: null, error: err?.toString() as E } as const;
+		return isPromiseLike(result) ? Promise.resolve(result).then(success, failure) : success(result);
+	} catch (thrown) {
+		return failure(thrown);
 	}
 }
 
-export function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
+function success<T>(data: T): AttemptSuccess<T> {
+	return { data, error: null };
+}
+
+function failure(thrown: unknown): AttemptFailure {
+	const error =
+		thrown instanceof Error ? thrown : new Error('A non-Error value was thrown', { cause: thrown });
+	return { data: null, error };
+}
+
+function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
 	return (
 		value !== null &&
 		(typeof value === 'object' || typeof value === 'function') &&

@@ -26,7 +26,9 @@ Use a single-context layout. Before exploring the codebase, read `docs/agents/do
 
 ### Remote Functions (Server RPC)
 
-Use `src/lib/remote-functions/*.remote.ts` for server queries and mutations. Remote functions and async components are enabled in `vite.config.ts`. Use `attempt` from `$lib/helpers/attempt` for operation results; follow [agent-docs/feature-pattern.md](agent-docs/feature-pattern.md).
+Use `src/lib/remote-functions/*.remote.ts` for server queries and mutations. Remote functions and async components are enabled in `vite.config.ts`. Use `attempt` from `#lib/helpers/attempt.js` for operation results; follow [agent-docs/feature-pattern.md](agent-docs/feature-pattern.md). Validate input with Valibot schemas from `src/lib/schemas/`. The notes feature is the working example to copy.
+
+Import from `src/lib` as `#lib/path/file.js`, with the extension. SvelteKit 3 removed `$lib`.
 
 Authentication uses better-auth with Google sign-in. Before changing authentication, protecting routes, or accessing user-owned data, read [agent-docs/auth-pattern.md](agent-docs/auth-pattern.md).
 

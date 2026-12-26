@@ -62,7 +62,7 @@ Use this order:
 // Illustrative command body; the service is a placeholder.
 const user = requireAccess(); // raises 401 outside attempt
 
-const result = await attempt<string, Widget | null>(() => updateWidget(user.id, params));
+const result = await attempt(() => updateWidget(user.id, params));
 ```
 
 ```ts

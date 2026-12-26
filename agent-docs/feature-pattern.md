@@ -2,9 +2,24 @@
 
 ## Scope and current state
 
-This is the target structure for new features. Remote functions and async components are enabled in the SvelteKit plugin in `vite.config.ts`. The local result helper exists at `src/lib/helpers/attempt.ts`; the feature files below are illustrative and must be created as needed.
+This is the target structure for new features. Remote functions and async components are enabled in the SvelteKit plugin in `vite.config.ts`. The local result helper exists at `src/lib/helpers/attempt.ts`. The notes feature is a small working example of this pattern; the widget snippets below are illustrative.
 
 Authentication uses better-auth, and Postgres is accessed through Drizzle (`src/lib/server/db/`). Before changing auth, protecting a route, or accessing user-owned data, read [auth-pattern.md](auth-pattern.md). That document owns session handling and authorization; this document owns feature data flow and UI state.
+
+## Example feature
+
+Notes shows the whole path from table to browser test. Copy its shape, then remove it when the app has its own features.
+
+| File                                       | Shows                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------- |
+| `note` in `src/lib/server/db/schema.ts`    | A user-owned table                                                  |
+| `src/lib/schemas/notes.ts`                 | Valibot schemas shared by the server and preflight validation       |
+| `src/lib/server/notes.ts`                  | Reads and writes scoped to the owner                                |
+| `src/lib/remote-functions/notes.remote.ts` | A guarded query, and forms that authorize, fail safely, and refresh |
+| `src/routes/(authenticated)/notes/`        | The route boundary, page component, form, and per-row forms         |
+| `tests/notes.e2e.ts`                       | Persistence, validation, and isolation between two users            |
+
+To remove it, delete those files and the `note` table, remove the Notes entry from `src/routes/(authenticated)/_components/nav-items.ts`, then run `bun run db:generate` and `bun run db:migrate`. The new migration drops the table and its data.
 
 ## Feature layers
 
@@ -18,6 +33,7 @@ Page data flows through remote functions. Reserve server layout loads for the au
 ```text
 src/lib/
   remote-functions/<feature>.remote.ts
+  schemas/<feature>.ts                   # validation schemas shared with the browser
   server/<feature>.ts                    # server-only persistence/service code
   types/<feature>.ts                     # shared types and default factories
 src/routes/<feature>/
@@ -47,15 +63,15 @@ Use relative imports for colocated route components and the configured library a
 
 ## Remote functions and results
 
-Use one `<feature>.remote.ts` per feature. Use `query` for reads, `command` for programmatic mutations, and `form` for form submissions. Validate client input with a supported Standard Schema implementation; no schema package has been selected or installed yet. Keep persistence and reusable server logic in `$lib/server/`.
+Use one `<feature>.remote.ts` per feature. Use `query` for reads, `command` for programmatic mutations, and `form` for form submissions. Validate client input with [Valibot](https://valibot.dev). Put schemas in `src/lib/schemas/`, because remote files cannot export them and `preflight` needs them in the browser. Keep persistence and reusable server logic in `src/lib/server/`.
 
-Use `attempt` from `$lib/helpers/attempt` for recoverable query and command operation results. Before implementing operation wrappers, public error messages, or client mutation handling, read [attempt-pattern.md](attempt-pattern.md). It owns the helper contract, limitations, and recovery rules.
+Use `attempt` from `#lib/helpers/attempt.js` for recoverable query and command operation results. Before implementing operation wrappers, public error messages, or client mutation handling, read [attempt-pattern.md](attempt-pattern.md). It owns the helper contract, limitations, and recovery rules.
 
-Forms retain SvelteKit's validation and submission contract. Apply `attempt` only to their underlying operation when useful; perform validation feedback and success redirects afterward. Authentication and authorization follow [auth-pattern.md](auth-pattern.md#protected-remote-functions).
+Forms retain SvelteKit's validation and submission contract. A form resets after its handler returns, so report a failed operation with `invalid('...')`, which keeps the user's input, and show it with `fields.allIssues()`. For a form repeated in a list, use `form.for(id)` so each row has its own state. Apply `attempt` only to their underlying operation when useful; perform validation feedback and success redirects afterward. Authentication and authorization follow [auth-pattern.md](auth-pattern.md#protected-remote-functions).
 
 ### Guarded queries
 
-Wrap authenticated reads with `guardQuery` from `$lib/server/remote-guards.ts`.
+Wrap authenticated reads with `guardQuery` from `#lib/server/remote-guards.js`.
 
 Keep SvelteKit's `query(schema, handler)` declaration in the `.remote.ts` file and wrap its handler with `guardQuery`. The wrapper resolves the user on every invocation with `requireAccess()`, then passes validated params and the verified user to the handler.
 
@@ -64,9 +80,10 @@ Keep SvelteKit's `query(schema, handler)` declaration in the `.remote.ts` file a
 export const getWidget = query(
 	GetWidgetSchema,
 	guardQuery(async (params, user) => {
-		const result = await attempt<string, Widget>(() => readWidgetForUser(user.id, params.widgetId));
+		const result = await attempt(() => readWidgetForUser(user.id, params.widgetId));
 
 		if (result.error !== null) {
+			reportError('widgets.get', result.error);
 			return { data: null, error: 'Unable to load widget.' } as const;
 		}
 

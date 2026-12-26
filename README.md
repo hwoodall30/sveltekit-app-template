@@ -38,7 +38,7 @@ The directory name sets the package name, display name (`my-app` becomes "My App
 
 The script then updates dependencies, downloads Chromium, starts the project's Postgres container, runs validation, and initializes a local Git repository on `main`. It creates no commit or remote and never pushes. Network access is needed for the downloads. The container keeps running; stop it with `docker compose down`.
 
-Afterwards, follow [Local setup](#local-setup) in the new project, starting with `.env`. The home page deliberately remains a generic placeholder. Customize its title, description, and content when starting the app.
+Afterwards, follow [Local setup](#local-setup) in the new project, starting with `.env`. The home page deliberately remains a generic placeholder, and Notes is a removable example; see [Example feature](agent-docs/feature-pattern.md#example-feature). Customize its title, description, and content when starting the app.
 
 When moving or renaming anything that contains the starter's name, database, or port, update `identityFiles` in `scripts/create-project.mjs`.
 

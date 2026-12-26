@@ -1,8 +1,9 @@
 import { building } from '$app/env';
 import { error, redirect } from '@sveltejs/kit';
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import { auth } from '#lib/server/auth.js';
+import { reportError } from '#lib/server/report-error.js';
 import { getSession } from '#lib/server/session.js';
 
 export const handle: Handle = async ({ event, resolve }) => {
@@ -15,7 +16,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		event.locals.session = result.data;
 	}
 
-	// Remote functions enforce access themselves; see $lib/server/remote-guards.
+	// Remote functions enforce access themselves; see #lib/server/remote-guards.js.
 	if (!event.isRemoteRequest) {
 		const signedIn = event.locals.session !== null;
 		if (event.route.id === '/login' && signedIn) redirect(303, '/');
@@ -23,4 +24,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	return svelteKitHandler({ auth, event, resolve, building });
+};
+
+// Covers errors nobody caught. Deliberate `error(...)` calls, 404s, and invalid input keep their
+// own safe message and are not logged.
+export const handleError: HandleServerError = ({ kind, error, event }) => {
+	if (kind !== 'unknown') return;
+	const errorId = reportError(`${event.request.method} ${event.route.id ?? 'unmatched'}`, error);
+	return { message: 'An unexpected error occurred. Please try again.', errorId };
 };
